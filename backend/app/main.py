@@ -1,11 +1,14 @@
+import logging
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from app.core.config import settings
 from app.db.database import get_db, engine, Base
-from app.models import user  # noqa: F401 - ensures User table is registered
-from app.api import auth
+from app.models import user, document  # noqa: F401 - ensures tables are registered
+from app.api import auth, documents
+
+logging.basicConfig(level=logging.INFO)
 
 # Create database tables automatically on startup
 Base.metadata.create_all(bind=engine)
@@ -23,6 +26,7 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(documents.router)
 
 
 @app.get("/health")
