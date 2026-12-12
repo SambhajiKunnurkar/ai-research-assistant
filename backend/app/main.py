@@ -6,7 +6,7 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.db.database import get_db, engine, Base
 from app.models import user, document  # noqa: F401 - ensures tables are registered
-from app.api import auth, documents
+from app.api import auth, documents, chat
 
 logging.basicConfig(level=logging.INFO)
 
@@ -27,6 +27,7 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(documents.router)
+app.include_router(chat.router)
 
 
 @app.get("/health")

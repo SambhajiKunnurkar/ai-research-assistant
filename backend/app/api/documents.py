@@ -11,6 +11,7 @@ from app.models.document import Document
 from app.schemas.document import DocumentResponse, DocumentUploadResponse
 from app.api.deps import get_current_user
 from app.services.document_processor import extract_text_by_page, create_document_chunks
+from app.services.vector_store import add_chunks_to_faiss, delete_document_from_faiss
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/documents", tags=["Documents"])
@@ -34,7 +35,6 @@ async def upload_document(
             detail="Unsupported file type. Allowed: PDF, PNG, JPG, JPEG",
         )
 
-    # Save file inside user-specific folder
     user_upload_dir = os.path.join(settings.UPLOAD_DIR, str(current_user.id))
     os.makedirs(user_upload_dir, exist_ok=True)
 
@@ -46,7 +46,6 @@ async def upload_document(
         with open(filepath, "wb") as f:
             f.write(contents)
 
-        # Extract text (PDF or Image OCR)
         pages_data = extract_text_by_page(filepath)
         if not pages_data:
             os.remove(filepath)
@@ -55,7 +54,6 @@ async def upload_document(
                 detail="No readable text could be extracted from the uploaded file.",
             )
 
-        # Save document record in PostgreSQL
         new_doc = Document(
             user_id=current_user.id,
             filename=file.filename,
@@ -65,13 +63,16 @@ async def upload_document(
         db.commit()
         db.refresh(new_doc)
 
-        # Create chunks with page metadata & save combined text
         chunks, full_text = create_document_chunks(
             pages_data=pages_data,
             document_id=new_doc.id,
             user_id=current_user.id,
             filename=new_doc.filename,
         )
+
+        # Store embeddings inside FAISS Vector Store
+        add_chunks_to_faiss(user_id=current_user.id, chunks=chunks)
+
         new_doc.extracted_text = full_text
         db.commit()
         db.refresh(new_doc)
@@ -79,7 +80,7 @@ async def upload_document(
         return {
             "document": new_doc,
             "chunks_created": len(chunks),
-            "message": f"Uploaded and processed '{file.filename}' successfully.",
+            "message": f"Uploaded and indexed '{file.filename}' successfully.",
         }
     except HTTPException:
         raise
@@ -116,9 +117,10 @@ def delete_document(
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    # Remove physical file if present
     if doc.filepath and os.path.exists(doc.filepath):
         os.remove(doc.filepath)
+
+    delete_document_from_faiss(user_id=current_user.id, document_id=doc.id)
 
     db.delete(doc)
     db.commit()
